@@ -127,7 +127,9 @@ def load_classifier():
 def load_cam_models():
     import torchvision.models as models
 
-    vgg = models.vgg16(weights=models.VGG16_Weights.IMAGENET1K_V1).eval()
+    # Frozen weights: Grad-CAM needs gradients w.r.t. activations only, and
+    # weight gradients for VGG-16 would hold another ~550 MB per process.
+    vgg = models.vgg16(weights=models.VGG16_Weights.IMAGENET1K_V1).eval().requires_grad_(False)
     target_layer = vgg.features[29]
     return {"Grad-CAM": GradCAM(vgg, target_layer), "Grad-CAM++": GradCAMpp(vgg, target_layer)}
 
@@ -153,7 +155,7 @@ def heatmaps(image_bytes):
     torch_img = F.interpolate(torch_img, size=(IMG_SIZE, IMG_SIZE), mode='bilinear', align_corners=False)
     mean = torch.tensor(IMAGENET_MEAN).view(1, 3, 1, 1)
     std = torch.tensor(IMAGENET_STD).view(1, 3, 1, 1)
-    normed = (torch_img - mean) / std
+    normed = ((torch_img - mean) / std).requires_grad_(True)
 
     masks = {}
     with _cam_lock:

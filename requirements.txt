@@ -1,14 +1,10 @@
-streamlit
+streamlit>=1.50
 numpy
-pandas
 opencv-python-headless
 Pillow
+# The Dockerfile installs CPU-only builds of these two first, from PyTorch's
+# own index, so pip doesn't pull the much larger CUDA wheels.
 torch
 torchvision
 tensorflow-cpu
-scikit-image
-scikit-learn
-matplotlib
-joblib
 gdown
-
