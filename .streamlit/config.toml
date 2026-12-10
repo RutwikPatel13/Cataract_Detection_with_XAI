@@ -1,0 +1,20 @@
+[theme]
+base = "light"
+primaryColor = "#0B6E69"
+backgroundColor = "#F2F5F4"
+secondaryBackgroundColor = "#E3EBEA"
+textColor = "#10242A"
+linkColor = "#0B6E69"
+borderColor = "#D3DDDC"
+showWidgetBorder = true
+baseRadius = "0.6rem"
+baseFontSize = 16
+# Atkinson Hyperlegible was designed by the Braille Institute for low-vision readers.
+font = "Atkinson Hyperlegible Next:https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700&display=swap"
+
+[client]
+toolbarMode = "minimal"
+showSidebarNavigation = false
+
+[server]
+maxUploadSize = 20
