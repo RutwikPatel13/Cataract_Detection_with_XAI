@@ -1,0 +1,8 @@
+*
+!requirements.txt
+!multipage/
+!test_images/
+!vgg19.jpg
+!.streamlit/config.toml
+**/__pycache__
+multipage/pages/
