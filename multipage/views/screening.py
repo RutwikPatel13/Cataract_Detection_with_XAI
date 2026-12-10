@@ -72,11 +72,10 @@ def show_result(source):
         return
 
     try:
-        with st.spinner("Analysing the photo. The first run also downloads the model (about 110 MB)."):
+        with st.spinner("Analysing the photo. The first analysis loads the models, so it takes a little longer."):
             result = analysis.analyze(source["bytes"])
     except Exception as e:
-        st.error(f"The analysis failed: {e}. The model downloads from Google Drive on first "
-                 "use, so check the connection and try again.")
+        st.error(f"The analysis failed: {e}. Try again, or choose another image.")
         st.button("Choose another image", on_click=start_over, type="primary")
         return
 
