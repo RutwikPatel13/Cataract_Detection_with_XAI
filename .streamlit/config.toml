@@ -1,16 +1,32 @@
+# Solvang's warm stone-grey palette and phi-ui geometry, shared with the suite
+# apps (drive.rutwik.dev). ui.py holds the same tokens for the custom HTML.
 [theme]
-base = "light"
-primaryColor = "#0B6E69"
-backgroundColor = "#F2F5F4"
-secondaryBackgroundColor = "#E3EBEA"
-textColor = "#10242A"
-linkColor = "#0B6E69"
-borderColor = "#D3DDDC"
+baseRadius = "0.5rem"
+buttonRadius = "0.45rem"
+baseFontSize = 15
+baseFontWeight = 400
 showWidgetBorder = true
-baseRadius = "0.6rem"
-baseFontSize = 16
-# Atkinson Hyperlegible was designed by the Braille Institute for low-vision readers.
-font = "Atkinson Hyperlegible Next:https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700&display=swap"
+font = "Geist:https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap"
+codeFont = "Geist Mono:https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&display=swap"
+headingFontWeights = [600, 600, 600, 600, 600, 600]
+
+[theme.light]
+primaryColor = "#1a1917"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f5f4f1"
+textColor = "#1a1917"
+linkColor = "#1a1917"
+borderColor = "#dcd8d0"
+codeBackgroundColor = "#f5f4f1"
+
+[theme.dark]
+primaryColor = "#eceae5"
+backgroundColor = "#151412"
+secondaryBackgroundColor = "#252320"
+textColor = "#eceae5"
+linkColor = "#eceae5"
+borderColor = "#3b3833"
+codeBackgroundColor = "#252320"
 
 [client]
 toolbarMode = "minimal"

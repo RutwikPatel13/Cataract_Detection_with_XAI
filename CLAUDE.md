@@ -28,7 +28,8 @@ networks' weights, so the container never needs Google Drive.
 ├── multipage/                 the app; everything the app runs lives here
 │   ├── 1_Home.py              entry point: page config, theme, st.navigation
 │   ├── analysis.py            model loading, prediction, Grad-CAM/Grad-CAM++, overlay
-│   ├── ui.py                  colour tokens, CSS overrides, HTML fragments
+│   ├── ui.py                  light/dark tokens, CSS overrides, HTML fragments
+│   ├── logo.svg               brand mark for st.logo (follows the system colour scheme)
 │   ├── views/                 one script per page (screening, about, model, explainability, dataset)
 │   └── pages/                 model files only (see "Things that will bite you")
 ├── test_images/               the 8 sample fundus photos shown on the screening page
@@ -66,10 +67,14 @@ downloads the model (about 110 MB), so it's slow once.
   `st.Page`. A new page goes in `views/` and in that list. Nothing is auto-discovered.
 - Views import the shared modules as top-level names (`import ui`, `import analysis`).
   Streamlit puts the entry script's directory on `sys.path`.
-- Styling: base colours and the font live in `.streamlit/config.toml`. `ui.py` only
-  covers what the theme can't express. To style a block, give it
-  `st.container(key="...")` and target `.st-key-<key>` in `ui._CSS`. Colour tokens are
-  the constants at the top of `ui.py`, so reuse those, not new hex values.
+- Styling follows the suite's phi-ui system (Solvang stone-grey palette, Geist, hairline
+  borders, 7-12px radii), as on drive.rutwik.dev. Base colours for light and dark live in
+  `.streamlit/config.toml` (`[theme.light]`, `[theme.dark]`). `ui.py` only covers what the
+  theme can't express: `apply_theme()` writes the `LIGHT` or `DARK` tokens as CSS
+  variables (`var(--border)`, `var(--warn)`...) from `st.context.theme.type`. Use those
+  variables, not new hex values. To style a block, give it `st.container(key="...")` and
+  target `.st-key-<key>` in `ui._CSS`. Streamlit's own buttons have no test ids, so match
+  them by attributes (`data-variant`, `aria-checked`) and check against the installed version.
 - Heavy imports (`tensorflow`, `torchvision`, `gdown`) happen inside the cached loader
   functions in `analysis.py`, so pages that don't need them stay fast.
 - Models are cached with `st.cache_resource`. Per-image results are cached with

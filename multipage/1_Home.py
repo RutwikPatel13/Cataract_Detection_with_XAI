@@ -2,6 +2,8 @@
 
 Run from the repository root:  streamlit run multipage/1_Home.py
 """
+from pathlib import Path
+
 import streamlit as st
 
 import ui
@@ -12,6 +14,7 @@ st.set_page_config(
     layout="wide")
 
 ui.apply_theme()
+st.logo(str(Path(__file__).parent / "logo.svg"), size="large")
 
 pages = [
     st.Page("views/screening.py", title="Screening", icon=":material/visibility:", default=True),
