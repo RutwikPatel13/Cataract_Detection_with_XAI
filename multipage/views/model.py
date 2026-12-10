@@ -17,7 +17,8 @@ with st.container(key="prose-intro"):
         "1,000 everyday categories, from keyboards to animals. Along the way it learned "
         "general-purpose visual features, which is why it transfers well to medical images.")
 
-st.image(str(FIGURE), caption="VGG-19 architecture", width=720)
+with st.container(key="figure"):
+    st.image(str(FIGURE), caption="VGG-19 architecture", width="stretch")
 
 with st.container(key="prose-body"):
     st.subheader("How it's built")

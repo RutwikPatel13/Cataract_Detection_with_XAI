@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 30" width="30" height="30">
+  <style>
+    .mark { fill: #1a1917; } .glyph { stroke: #ffffff; } .ring { fill: #ffffff; }
+    @media (prefers-color-scheme: dark) { .mark { fill: #eceae5; } .glyph { stroke: #161513; } .ring { fill: #151412; } }
+  </style>
+  <rect class="mark" x="1" y="5" width="24" height="24" rx="6.5"/>
+  <path class="glyph" d="M6 17c2-3.6 4.4-5.4 7-5.4s5 1.8 7 5.4c-2 3.6-4.4 5.4-7 5.4S8 20.6 6 17z" fill="none" stroke-width="1.7" stroke-linejoin="round"/>
+  <circle cx="13" cy="17" r="2.4" fill="none" class="glyph" stroke-width="1.7"/>
+  <circle class="ring" cx="25" cy="5" r="4.6"/>
+  <circle cx="25" cy="5" r="3.1" fill="#ee7e24"/>
+</svg>
