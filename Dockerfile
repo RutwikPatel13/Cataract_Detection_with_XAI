@@ -15,7 +15,7 @@ RUN pip install --index-url https://download.pytorch.org/whl/cpu torch torchvisi
  && pip install -r requirements.txt
 
 FROM base AS weights
-# Same file as MODEL_DRIVE_ID in multipage/analysis.py.
+# Same file as MODEL_DRIVE_ID in multipage/worker.py.
 ARG MODEL_DRIVE_ID=1i_0mLAkRwUojQA-YOuPz52c1JP-9kiVw
 RUN mkdir -p /weights \
  && python -c "import gdown; gdown.download(id='${MODEL_DRIVE_ID}', output='/weights/cataract_vgg19_model.h5', quiet=True)" \

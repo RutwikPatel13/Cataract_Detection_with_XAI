@@ -27,7 +27,8 @@ networks' weights, so the container never needs Google Drive.
 ├── .streamlit/config.toml     theme (colours, font), client and upload settings
 ├── multipage/                 the app; everything the app runs lives here
 │   ├── 1_Home.py              entry point: page config, theme, st.navigation
-│   ├── analysis.py            model loading, prediction, Grad-CAM/Grad-CAM++, overlay
+│   ├── analysis.py            starts worker.py and talks to it, result cache, overlay
+│   ├── worker.py              helper process: model loading, prediction, Grad-CAM/Grad-CAM++
 │   ├── ui.py                  light/dark tokens, CSS overrides, HTML fragments
 │   ├── logo.svg               brand mark for st.logo (follows the system colour scheme)
 │   ├── views/                 one script per page (screening, about, model, explainability, dataset)
@@ -75,10 +76,14 @@ downloads the model (about 110 MB), so it's slow once.
   variables, not new hex values. To style a block, give it `st.container(key="...")` and
   target `.st-key-<key>` in `ui._CSS`. Streamlit's own buttons have no test ids, so match
   them by attributes (`data-variant`, `aria-checked`) and check against the installed version.
-- Heavy imports (`tensorflow`, `torchvision`, `gdown`) happen inside the cached loader
-  functions in `analysis.py`, so pages that don't need them stay fast.
-- Models are cached with `st.cache_resource`. Per-image results are cached with
-  `st.cache_data` keyed on the image bytes, so moving a slider doesn't re-run the networks.
+- TensorFlow and PyTorch are only imported in `worker.py`, never in the app's own process.
+  Loaded, they and the models hold over 1 GB. `analysis.py` starts the helper for the first
+  photo, and it quits after `IDLE_SECONDS` (10 minutes) without a new one, which is what
+  frees the memory.
+- Per-image results are kept in `analysis._results`, keyed on a hash of the image bytes, so
+  moving a slider doesn't re-run the networks.
+- The live step list on the screening page comes from `worker.py` calling `begin("<step>")`.
+  Labels and order are in `analysis.STEPS`; a new stage needs an entry there.
 - State changes go through button/uploader callbacks (`on_click`, `on_change`) that write
   `st.session_state`. No `st.rerun()`.
 - File paths come from `Path(__file__)`, not the working directory.
@@ -94,13 +99,15 @@ downloads the model (about 110 MB), so it's slow once.
   Don't write copy or code that claims the heatmaps explain the classifier's decision.
 - `multipage/pages/` is named for the old Streamlit pages layout but now only holds
   model files. `MODEL_PATH` points there, and `*.h5` is git-ignored, so the model
-  downloads from Google Drive (`MODEL_DRIVE_ID` in `analysis.py`) on first use.
+  downloads from Google Drive (`MODEL_DRIVE_ID` in `worker.py`) on first use.
   `st.navigation` ignores this folder, so a `.py` file here will not become a page.
 - `predict()` resizes with nearest-neighbour and uses `vgg19.preprocess_input` to match
   how the model was trained (`keras load_img`). Changing the resize or normalisation
   silently changes scores.
-- The Grad-CAM objects are cached and shared between sessions and keep gradients on
-  themselves. Any call into them goes through `_cam_lock`.
+- One helper serves every session, one photo at a time, under `analysis._lock`. The Grad-CAM
+  objects keep gradients on themselves, so don't run two photos at once in it.
+- Replies from `worker.py` are pickled on its stdout. `main()` points normal prints at stderr
+  so they can't corrupt them.
 - The sample grid shows every image in `test_images/` in sorted order, four per row.
   Adding or renaming files there changes the grid and the "Sample N" labels.
 - `THRESHOLD = 0.5` lives in `analysis.py` and feeds both the verdict and the scale on

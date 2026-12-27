@@ -1,173 +1,126 @@
-"""Model loading, prediction and Grad-CAM heatmaps for the screening page.
+"""Runs photos through the networks in worker.py, and draws the results.
 
-Results are cached per image, so moving a slider or switching heatmap method
+Results are kept per image, so moving a slider or switching heatmap method
 doesn't re-run the networks.
 """
+import contextlib
+import hashlib
 import io
+import pickle
+import subprocess
+import sys
 import threading
 from pathlib import Path
 
 import cv2
 import numpy as np
-import streamlit as st
-import torch
-import torch.nn.functional as F
 from PIL import Image
 
-IMG_SIZE = 224
 THRESHOLD = 0.5
-MODEL_PATH = Path(__file__).parent / "pages" / "cataract_vgg19_model.h5"
-MODEL_DRIVE_ID = "1i_0mLAkRwUojQA-YOuPz52c1JP-9kiVw"
 METHODS = ("Grad-CAM", "Grad-CAM++")
 COLORMAP = cv2.COLORMAP_VIRIDIS
 
-IMAGENET_MEAN = [0.485, 0.456, 0.406]
-IMAGENET_STD = [0.229, 0.224, 0.225]
+# How long the helper process keeps the networks loaded without a new photo.
+IDLE_SECONDS = 600
+MAX_RESULTS = 64
 
-# Grad-CAM stores gradients on the (shared, cached) CAM objects, so concurrent
-# sessions must not run it at the same time.
-_cam_lock = threading.Lock()
+# Every stage an analysis can go through, in order, as shown on the page.
+STEPS = {
+    "wait": "Waiting for another analysis to finish",
+    "start": "Starting the analysis helper",
+    "classifier": "Loading the classifier (VGG-19)",
+    "score": "Scoring the photo",
+    "heatmap_model": "Loading the heatmap model (VGG-16)",
+    "heatmaps": "Drawing the heatmaps",
+}
 
-
-class GradCAM:
-    def __init__(self, arch, target_layer):
-        self.model_arch = arch
-        self.gradients = dict()
-        self.activations = dict()
-
-        def backward_hook(module, grad_input, grad_output):
-            self.gradients['value'] = grad_output[0]
-
-        def forward_hook(module, input, output):
-            self.activations['value'] = output
-
-        target_layer.register_forward_hook(forward_hook)
-        target_layer.register_backward_hook(backward_hook)
-
-    def forward(self, input, class_idx=None, retain_graph=False):
-        b, c, h, w = input.size()
-
-        logit = self.model_arch(input)
-        if class_idx is None:
-            score = logit[:, logit.max(1)[-1]].squeeze()
-        else:
-            score = logit[:, class_idx].squeeze()
-
-        self.model_arch.zero_grad()
-        score.backward(retain_graph=retain_graph)
-        gradients = self.gradients['value']
-        activations = self.activations['value']
-        b, k, u, v = gradients.size()
-
-        alpha = gradients.view(b, k, -1).mean(2)
-        weights = alpha.view(b, k, 1, 1)
-
-        saliency_map = (weights * activations).sum(1, keepdim=True)
-        saliency_map = F.relu(saliency_map)
-        saliency_map = F.interpolate(saliency_map, size=(h, w), mode='bilinear', align_corners=False)
-        saliency_map_min, saliency_map_max = saliency_map.min(), saliency_map.max()
-        saliency_map = (saliency_map - saliency_map_min).div(saliency_map_max - saliency_map_min).data
-
-        return saliency_map, logit
-
-    def __call__(self, input, class_idx=None, retain_graph=False):
-        return self.forward(input, class_idx, retain_graph)
+# One helper serves every session, one photo at a time.
+_lock = threading.Lock()
+_helper = None
+_results = {}
 
 
-class GradCAMpp(GradCAM):
-
-    def forward(self, input, class_idx=None, retain_graph=False):
-        b, c, h, w = input.size()
-
-        logit = self.model_arch(input)
-        if class_idx is None:
-            score = logit[:, logit.max(1)[-1]].squeeze()
-        else:
-            score = logit[:, class_idx].squeeze()
-
-        self.model_arch.zero_grad()
-        score.backward(retain_graph=retain_graph)
-        gradients = self.gradients['value']  # dS/dA
-        activations = self.activations['value']  # A
-        b, k, u, v = gradients.size()
-
-        alpha_num = gradients.pow(2)
-        alpha_denom = gradients.pow(2).mul(2) + \
-            activations.mul(gradients.pow(3)).view(b, k, u * v).sum(-1, keepdim=True).view(b, k, 1, 1)
-        alpha_denom = torch.where(alpha_denom != 0.0, alpha_denom, torch.ones_like(alpha_denom))
-
-        alpha = alpha_num.div(alpha_denom + 1e-7)
-        # ReLU(dY/dA) == ReLU(exp(S)*dS/dA))
-        positive_gradients = F.relu(score.exp() * gradients)
-        weights = (alpha * positive_gradients).view(b, k, u * v).sum(-1).view(b, k, 1, 1)
-
-        saliency_map = (weights * activations).sum(1, keepdim=True)
-        saliency_map = F.relu(saliency_map)
-        saliency_map = F.interpolate(saliency_map, size=(h, w), mode='bilinear', align_corners=False)
-        saliency_map_min, saliency_map_max = saliency_map.min(), saliency_map.max()
-        saliency_map = (saliency_map - saliency_map_min).div(saliency_map_max - saliency_map_min).data
-
-        return saliency_map, logit
+def _start_helper():
+    helper = subprocess.Popen(
+        [sys.executable, str(Path(__file__).with_name("worker.py")), str(IDLE_SECONDS)],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    # Collect its exit status when it quits, so it doesn't linger as a zombie.
+    threading.Thread(target=helper.wait, daemon=True).start()
+    return helper
 
 
-@st.cache_resource(show_spinner=False)
-def load_classifier():
-    from tensorflow import keras
-
-    if not MODEL_PATH.exists():
-        import gdown
-        MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
-        gdown.download(f"https://drive.google.com/uc?id={MODEL_DRIVE_ID}", str(MODEL_PATH), quiet=True)
-        if not MODEL_PATH.exists():
-            raise RuntimeError("the model file couldn't be downloaded from Google Drive")
-    return keras.models.load_model(MODEL_PATH)
+def _ask(helper, image_bytes, begin):
+    pickle.dump(image_bytes, helper.stdin)
+    helper.stdin.flush()
+    while True:
+        kind, value = pickle.load(helper.stdout)
+        if kind != "step":
+            return kind, value
+        begin(value)
 
 
-@st.cache_resource(show_spinner=False)
-def load_cam_models():
-    import torchvision.models as models
+def _run(image_bytes, begin):
+    global _helper
+    while True:
+        fresh = _helper is None or _helper.poll() is not None
+        if fresh:
+            begin("start", "classifier", "heatmap_model")
+            _helper = _start_helper()
+        try:
+            kind, value = _ask(_helper, image_bytes, begin)
+        except (EOFError, OSError, pickle.UnpicklingError):
+            _helper.kill()
+            _helper.wait()
+            with contextlib.suppress(OSError):
+                _helper.stdin.close()
+            # One that was already running may just have reached its idle limit,
+            # so try again with a new one. A new one has no such excuse.
+            if fresh:
+                raise RuntimeError("the analysis helper stopped unexpectedly") from None
+            continue
+        if kind == "error":
+            raise RuntimeError(value)
+        return value
 
-    # Frozen weights: Grad-CAM needs gradients w.r.t. activations only, and
-    # weight gradients for VGG-16 would hold another ~550 MB per process.
-    vgg = models.vgg16(weights=models.VGG16_Weights.IMAGENET1K_V1).eval().requires_grad_(False)
-    target_layer = vgg.features[29]
-    return {"Grad-CAM": GradCAM(vgg, target_layer), "Grad-CAM++": GradCAMpp(vgg, target_layer)}
+
+def analyze(image_bytes, on_step):
+    """Score and heatmaps for a photo. Calls on_step(steps, current) as each stage starts."""
+    key = hashlib.sha256(image_bytes).digest()
+    if (known := _results.get(key)) is not None:
+        return known
+
+    steps = {"score", "heatmaps"}
+    interrupted = None
+
+    def begin(step, *later):
+        nonlocal interrupted
+        steps.update((step, *later))
+        if interrupted is None:
+            try:
+                on_step([s for s in STEPS if s in steps], step)
+            except BaseException as e:
+                # Streamlit stops a script by raising from its st calls. Finish
+                # reading this photo's replies first, or the next photo gets them.
+                interrupted = e
+
+    if not _lock.acquire(blocking=False):
+        begin("wait")
+        _lock.acquire()
+    try:
+        if key not in _results:
+            result = _run(image_bytes, begin)
+            if len(_results) >= MAX_RESULTS:
+                del _results[next(iter(_results))]
+            _results[key] = result
+        return _results[key]
+    finally:
+        _lock.release()
+        if interrupted is not None:
+            raise interrupted
 
 
 def open_rgb(image_bytes):
     return Image.open(io.BytesIO(image_bytes)).convert("RGB")
-
-
-def predict(image_bytes):
-    """Cataract probability from the VGG-19 classifier (sigmoid output)."""
-    from tensorflow.keras.applications.vgg19 import preprocess_input
-
-    # Same as keras load_img(target_size=...): RGB, nearest-neighbour resize.
-    img = open_rgb(image_bytes).resize((IMG_SIZE, IMG_SIZE), Image.NEAREST)
-    x = preprocess_input(np.array(img, dtype="float32")[None])
-    return float(load_classifier().predict(x, verbose=0)[0][0])
-
-
-def heatmaps(image_bytes):
-    """Grad-CAM and Grad-CAM++ masks as 224x224 float arrays in [0, 1]."""
-    img = np.array(open_rgb(image_bytes))
-    torch_img = torch.from_numpy(img).permute(2, 0, 1).unsqueeze(0).float().div(255)
-    torch_img = F.interpolate(torch_img, size=(IMG_SIZE, IMG_SIZE), mode='bilinear', align_corners=False)
-    mean = torch.tensor(IMAGENET_MEAN).view(1, 3, 1, 1)
-    std = torch.tensor(IMAGENET_STD).view(1, 3, 1, 1)
-    normed = ((torch_img - mean) / std).requires_grad_(True)
-
-    masks = {}
-    with _cam_lock:
-        for name, cam in load_cam_models().items():
-            mask, _ = cam(normed)
-            masks[name] = np.nan_to_num(mask.squeeze().cpu().numpy())
-    return masks
-
-
-@st.cache_data(show_spinner=False, max_entries=64)
-def analyze(image_bytes):
-    return {"score": predict(image_bytes), "masks": heatmaps(image_bytes)}
 
 
 def display_image(image_bytes, max_side=640):

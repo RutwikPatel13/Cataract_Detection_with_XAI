@@ -71,13 +71,15 @@ def show_result(source):
         st.button("Choose another image", on_click=start_over, type="primary")
         return
 
+    progress = ui.StepList(analysis.STEPS)
     try:
-        with st.spinner("Analysing the photo. The first analysis loads the models, so it takes a little longer."):
-            result = analysis.analyze(source["bytes"])
+        result = analysis.analyze(source["bytes"], progress.update)
     except Exception as e:
+        progress.clear()
         st.error(f"The analysis failed: {e}. Try again, or choose another image.")
         st.button("Choose another image", on_click=start_over, type="primary")
         return
+    progress.clear()
 
     header, action = st.columns([3, 1], vertical_alignment="bottom")
     header.title("Result")

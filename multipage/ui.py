@@ -4,6 +4,7 @@ Base colours and the font live in .streamlit/config.toml. This module only
 covers what the theme config can't express.
 """
 import html
+import time
 
 import streamlit as st
 
@@ -183,6 +184,24 @@ hr { border-color: var(--border) !important; }
 .reading p.note code { font-family: "Geist Mono", ui-monospace, monospace; font-size: 0.8rem; background: none; padding: 0; color: var(--muted); }
 .reading p.uncertain { background: var(--warn-soft); color: var(--text); border-radius: 8px; padding: 0.6rem 0.75rem; font-size: 0.92rem; }
 
+/* Live list of analysis stages: done with their times, running, still to come. */
+.steps { max-width: 34rem; background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+         padding: 1.25rem 1.35rem 1.15rem; box-shadow: 0 1px 2px var(--shadow); }
+.steps p { margin: 0; }
+.steps p.steps-title { font-size: 1.05rem; font-weight: 600; letter-spacing: -0.01em; color: var(--text); margin-bottom: 0.85rem; }
+.steps ol { list-style: none; margin: 0; padding: 0; }
+.steps li { display: flex; align-items: center; gap: 0.7rem; margin: 0; padding: 0.4rem 0; font-size: 0.95rem; line-height: 1.4; color: var(--faint); }
+.steps li.is-done { color: var(--muted); }
+.steps li.is-running { color: var(--text); font-weight: 500; }
+.steps-mark { flex: none; width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--border-strong); }
+.is-done .steps-mark { display: grid; place-items: center; box-shadow: none; background: var(--ok-soft); }
+.is-done .steps-mark::before { content: ""; width: 4px; height: 7px; margin-top: -2px; border: solid var(--ok); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.is-running .steps-mark { box-shadow: none; border: 2px solid var(--border-strong); border-top-color: var(--ember); animation: steps-spin 0.8s linear infinite; }
+.steps-time { margin-left: auto; font: 500 0.78rem/1 "Geist Mono", ui-monospace, monospace; color: var(--faint); font-variant-numeric: tabular-nums; }
+.steps p.steps-note { margin-top: 0.85rem; padding-top: 0.85rem; border-top: 1px solid var(--border); font-size: 0.85rem; color: var(--faint); line-height: 1.5; }
+@keyframes steps-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .is-running .steps-mark { animation: none; } }
+
 .legend { display: flex; align-items: center; gap: 0.6rem; font-size: 0.8rem; color: var(--faint); margin-top: 0.25rem; }
 .legend-ramp { flex: 1; max-width: 16rem; height: 6px; border-radius: 99px; }
 </style>
@@ -232,6 +251,49 @@ def reading_card(score, threshold=0.5):
       <p class="note">Raw model score <code>{score:.4f}</code>. This is a research demo, not a diagnosis.</p>
     </div>
     """)
+
+
+class StepList:
+    """What an analysis is doing right now, redrawn in place as each stage begins."""
+
+    def __init__(self, labels):
+        self._labels = labels
+        self._slot = st.empty()
+        self._current = None
+        self._since = None
+        self._took = {}
+
+    def update(self, steps, current):
+        now = time.monotonic()
+        if self._current is not None:
+            self._took[self._current] = now - self._since
+        self._current, self._since = current, now
+
+        rows = ""
+        for step in steps:
+            label = html.escape(self._labels[step])
+            if step == current:
+                rows += f'<li class="is-running" aria-current="step"><span class="steps-mark"></span>{label}</li>'
+            elif step in self._took:
+                rows += (f'<li class="is-done"><span class="steps-mark"></span>{label}'
+                         f'<span class="steps-time">{self._took[step]:.1f} s</span></li>')
+            else:
+                rows += f'<li><span class="steps-mark"></span>{label}</li>'
+
+        note = ""
+        if "start" in steps:
+            note = ('<p class="steps-note">The models are only kept loaded while people are using them, '
+                    'so this analysis takes longer. The next one will be quicker.</p>')
+        self._slot.html(f"""
+        <div class="steps" role="status">
+          <p class="steps-title">Analysing the photo</p>
+          <ol>{rows}</ol>
+          {note}
+        </div>
+        """)
+
+    def clear(self):
+        self._slot.empty()
 
 
 def legend(stops):
