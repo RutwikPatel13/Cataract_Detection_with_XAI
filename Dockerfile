@@ -27,6 +27,12 @@ RUN chmod -R a+rX /weights /opt/torch
 
 FROM base
 RUN useradd --create-home --uid 10001 app
+# Streamlit's own index.html says "Streamlit" until the app's JavaScript sets the
+# real title, so link previews and search engines only ever see that. The grep
+# fails the build if a new Streamlit version changes the line.
+RUN page="$(python -c 'import pathlib, streamlit; print(pathlib.Path(streamlit.__file__).parent / "static/index.html")')" \
+ && sed -i 's|<title>Streamlit</title>|<title>Cataract screening with explainable AI</title><meta name="description" content="Upload a retina photo to see a cataract likelihood and heatmaps of where the network looked. A research demo, not a diagnosis." />|' "$page" \
+ && grep -q '<title>Cataract screening' "$page"
 COPY --from=weights /opt/torch /opt/torch
 COPY --from=weights /weights/cataract_vgg19_model.h5 multipage/pages/cataract_vgg19_model.h5
 COPY .streamlit/config.toml .streamlit/config.toml
